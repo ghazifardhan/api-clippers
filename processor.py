@@ -3,7 +3,11 @@ import yt_dlp
 import whisper
 import tempfile
 import imageio_ffmpeg
-from moviepy import VideoFileClip, TextClip, CompositeVideoClip
+import requests
+import base64
+import json
+import math
+from moviepy import VideoFileClip, TextClip, CompositeVideoClip, ColorClip
 
 # Ensure ffmpeg is in the PATH for Whisper
 # (Handled via symlink in venv/bin/ffmpeg for robustness)
@@ -34,7 +38,8 @@ def process_video_clip(
     start_time: str,
     end_time: str,
     hook_caption: str,
-    output_path: str
+    output_path: str,
+    transcription_model: str = "whisper"
 ):
     print(f"Processing {source_path} from {start_time} to {end_time}...")
     
@@ -87,24 +92,32 @@ def process_video_clip(
         
         # 2. Transcribe the audio
         model = get_whisper_model()
-        print("Transcribing with Whisper...")
-        result = model.transcribe(temp_audio_path)
+        if transcription_model == "ollama":
+            print(f"Transcribing with Ollama (model: qwen3.5)...")
+            result = transcribe_with_ollama(temp_audio_path, model_name="qwen3.5")
+        else:
+            print("Transcribing with Whisper (word-level)...")
+            result = model.transcribe(temp_audio_path, word_timestamps=True)
         
         # 3. Create Subtitle TextClips
         subtitle_clips = [video]
         font_path = os.path.join(os.path.dirname(__file__), 'fonts', 'DejaVuSans-Bold.ttf')
         
         print(f"Found {len(result['segments'])} segments. Overlaying...")
+        
         for segment in result['segments']:
             start = segment['start']
             end = segment['end']
             text = segment['text'].strip()
-            
+
             # Appending a newline and a space avoids clipping of descenders (g, j, p, q, y)
             # and ensures there is enough room for the stroke.
             text_padded = text.strip() + "\n "
+
             
-            # Create a clip for this specific subtitle segment
+            if not text:
+                continue
+                
             txt_clip = TextClip(
                 text=text_padded,
                 font_size=30,
@@ -142,8 +155,7 @@ def process_video_clip(
         ffmpeg_params=[
             "-pix_fmt", "yuv420p", # Redundant but ensures conversion before profile check
             "-movflags", "+faststart"
-        ],
-        logger=None
+        ]
     )
     print(f"Clip saved to {output_path}")
     return output_path
@@ -189,3 +201,58 @@ def download_youtube_video(url: str, output_filename: str = "source_video.mp4", 
     except Exception as e:
         print(f"Error downloading YouTube video: {e}")
         raise e
+
+def transcribe_with_ollama(audio_path, model_name="qwen3.5"):
+    """
+    Transcribes audio using a local Ollama model.
+    Since LLMs primarily return raw text, this splits the output 
+    into 4-second chunks to fit the video timeline.
+    """
+    with open(audio_path, "rb") as f:
+        audio_data = base64.b64encode(f.read()).decode('utf-8')
+    
+    # Use the /api/generate endpoint. Some custom builds for audio 
+    # accept base64 in a specific format or 'images' list.
+    payload = {
+        "model": model_name,
+        "prompt": "Transcribe this audio exactly as it is spoken. Output ONLY the transcription text, nothing else.",
+        "images": [audio_data],
+        "stream": False
+    }
+    
+    try:
+        response = requests.post("http://localhost:11434/api/generate", json=payload, timeout=60)
+        response.raise_for_status()
+        full_text = response.json().get("response", "").strip()
+        print(f"DEBUG: Ollama Full Text: '{full_text}'")
+        
+        # Fallback: Since Qwen-Audio doesn't give timestamps, split text into segments
+        # 20 words per segment or every 4 seconds.
+        words = full_text.split()
+        segments = []
+        words_per_segment = 8
+        
+        # Estimate total duration using ffmpeg or audio file info
+        import wave
+        with wave.open(audio_path, "rb") as wav:
+            frames = wav.getnframes()
+            rate = wav.getframerate()
+            duration = frames / float(rate)
+            
+        num_segments = math.ceil(len(words) / words_per_segment)
+        if num_segments == 0: return {"segments": []}
+        
+        duration_per_segment = duration / num_segments
+        
+        for i in range(num_segments):
+            chunk_words = words[i*words_per_segment : (i+1)*words_per_segment]
+            segments.append({
+                "start": i * duration_per_segment,
+                "end": (i+1) * duration_per_segment,
+                "text": " ".join(chunk_words)
+            })
+            
+        return {"segments": segments}
+    except Exception as e:
+        print(f"Ollama Transcription Error: {e}")
+        return {"segments": []}
