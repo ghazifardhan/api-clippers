@@ -1,6 +1,6 @@
 from fastapi import FastAPI, HTTPException
-from models import ClipRequest
-from processor import process_video_clip
+from models import ClipRequest, YouTubeDownloadRequest
+from processor import process_video_clip, download_youtube_video
 import os
 import uuid
 
@@ -40,6 +40,23 @@ def trigger_clip(request: ClipRequest):
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/download-youtube-video")
+def trigger_youtube_download(request: YouTubeDownloadRequest):
+    try:
+        output_path = download_youtube_video(
+            url=request.url,
+            output_filename=request.filename,
+            browser=request.browser,
+            po_token=request.po_token
+        )
+        return {
+            "status": "success",
+            "message": "Video downloaded successfully",
+            "output_file": output_path
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to download video: {str(e)}")
 
 if __name__ == "__main__":
     import uvicorn

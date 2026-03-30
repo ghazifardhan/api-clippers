@@ -13,3 +13,9 @@ class ClipRequest(BaseModel):
     hook_caption: str
     cut_note: str
     source_video: Optional[str] = "source_video.mp4"
+
+class YouTubeDownloadRequest(BaseModel):
+    url: str
+    filename: Optional[str] = "source_video.mp4"
+    browser: Optional[str] = None
+    po_token: Optional[str] = None

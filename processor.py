@@ -1,4 +1,5 @@
 import os
+import yt_dlp
 import whisper
 import tempfile
 import imageio_ffmpeg
@@ -146,3 +147,45 @@ def process_video_clip(
     )
     print(f"Clip saved to {output_path}")
     return output_path
+
+def download_youtube_video(url: str, output_filename: str = "source_video.mp4", browser: str = None, po_token: str = None) -> str:
+    """Downloads a YouTube video to the specified filename with anti-bot measures."""
+    print(f"Downloading YouTube video from {url} to {output_filename}...")
+    
+    ydl_opts = {
+        'format': 'bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best',
+        'outtmpl': output_filename,
+        'overwrites': True,
+        'quiet': False, # Increased logging for debugging
+        'no_warnings': False,
+        'nocheckcertificate': True,
+        'extractor_args': {
+            'youtube': {
+                'player_client': ['ios', 'android', 'web', 'mweb'],
+                'player_skip': ['web-safari'], # Skip problematic player
+            }
+        },
+        'http_headers': {
+            'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
+            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+            'Accept-Language': 'en-US,en;q=0.9',
+            'Referer': 'https://www.youtube.com/',
+        }
+    }
+    
+    if po_token:
+        print("Using provided po_token...")
+        ydl_opts['extractor_args']['youtube']['po_token'] = [po_token]
+    
+    if browser:
+        print(f"Extracting cookies from browser: {browser}...")
+        ydl_opts['cookiesfrombrowser'] = (browser,)
+    
+    try:
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            ydl.download([url])
+        print(f"Download complete: {output_filename}")
+        return os.path.abspath(output_filename)
+    except Exception as e:
+        print(f"Error downloading YouTube video: {e}")
+        raise e
