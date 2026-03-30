@@ -12,4 +12,4 @@ class ClipRequest(BaseModel):
     why_it_works: str
     hook_caption: str
     cut_note: str
-    source_video: Optional[str] = "TAYANGAN PALING KONTROVERSIAL DI TELEVISI INDONESIA.mp4"
+    source_video: Optional[str] = "source_video.mp4"

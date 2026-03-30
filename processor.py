@@ -62,6 +62,16 @@ def process_video_clip(
     # Resize to a standard vertical height (e.g., 1080p height)
     video = video.resized(height=1080)
     
+    # libx264 requires width and height to be divisible by 2
+    # If odd (e.g., 607), we crop 1 pixel to make it even (606).
+    w, h = video.size
+    new_w = w if w % 2 == 0 else w - 1
+    new_h = h if h % 2 == 0 else h - 1
+    
+    if (new_w, new_h) != (w, h):
+        print(f"Adjusting odd dimensions from {w}x{h} to {new_w}x{new_h}...")
+        video = video.cropped(x1=0, y1=0, x2=new_w, y2=new_h)
+    
     # --- STT Subtitle Generation ---
     final_video = video
     temp_audio_path = None
@@ -89,20 +99,21 @@ def process_video_clip(
             end = segment['end']
             text = segment['text'].strip()
             
-            if not text:
-                continue
-                
+            # Appending a newline and a space avoids clipping of descenders (g, j, p, q, y)
+            # and ensures there is enough room for the stroke.
+            text_padded = text.strip() + "\n "
+            
             # Create a clip for this specific subtitle segment
             txt_clip = TextClip(
-                text=text,
-                font_size=45,
-                color='white',
+                text=text_padded,
+                font_size=30,
+                color='#FCBE11',
                 method='caption',
                 size=(int(video.w * 0.8), None),
                 text_align='center',
                 font=font_path,
                 stroke_color='black',
-                stroke_width=1.5
+                stroke_width=2.0
             ).with_start(start).with_duration(end - start).with_position(('center', 0.7), relative=True)
             
             subtitle_clips.append(txt_clip)
@@ -119,7 +130,19 @@ def process_video_clip(
             os.remove(temp_audio_path)
 
     # Write output
-    print(f"Rendering final video to {output_path}...")
-    final_video.write_videofile(output_path, codec="libx264", audio_codec="aac", fps=24, threads=4)
+    print(f"Rendering final video ({final_video.w}x{final_video.h}) to {output_path}...")
+    final_video.write_videofile(
+        output_path,
+        codec="libx264",
+        audio_codec="aac",
+        fps=24,
+        threads=4,
+        pixel_format="yuv420p",
+        ffmpeg_params=[
+            "-pix_fmt", "yuv420p", # Redundant but ensures conversion before profile check
+            "-movflags", "+faststart"
+        ],
+        logger=None
+    )
     print(f"Clip saved to {output_path}")
     return output_path
