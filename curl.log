@@ -1,0 +1,28 @@
+Note: Unnecessary use of -X or --request, POST is already inferred.
+* Host localhost:8000 was resolved.
+* IPv6: ::1
+* IPv4: 127.0.0.1
+  % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
+                                 Dload  Upload   Total   Spent    Left  Speed
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0*   Trying [::1]:8000...
+* connect to ::1 port 8000 from ::1 port 37656 failed: Connection refused
+*   Trying 127.0.0.1:8000...
+* Connected to localhost (127.0.0.1) port 8000
+> POST /clip HTTP/1.1
+> Host: localhost:8000
+> User-Agent: curl/8.5.0
+> Accept: */*
+> Content-Type: application/json
+> Content-Length: 484
+> 
+} [484 bytes data]
+100   484    0     0  100   484      0    402  0:00:01  0:00:01 --:--:--   402100   484    0     0  100   484      0    219  0:00:02  0:00:02 --:--:--   219100   484    0     0  100   484      0    151  0:00:03  0:00:03 --:--:--   151100   484    0     0  100   484      0    115  0:00:04  0:00:04 --:--:--   115100   484    0     0  100   484      0     92  0:00:05  0:00:05 --:--:--    92100   484    0     0  100   484      0     77  0:00:06  0:00:06 --:--:--     0100   484    0     0  100   484      0     67  0:00:07  0:00:07 --:--:--     0100   484    0     0  100   484      0     58  0:00:08  0:00:08 --:--:--     0100   484    0     0  100   484      0     52  0:00:09  0:00:09 --:--:--     0100   484    0     0  100   484      0     47  0:00:10  0:00:10 --:--:--     0100   484    0     0  100   484      0     43  0:00:11  0:00:11 --:--:--     0100   484    0     0  100   484      0     39  0:00:12  0:00:12 --:--:--     0100   484    0     0  100   484      0     36  0:00:13  0:00:13 --:--:--     0100   484    0     0  100   484      0     34  0:00:14  0:00:14 --:--:--     0100   484    0     0  100   484      0     31  0:00:15  0:00:15 --:--:--     0100   484    0     0  100   484      0     29  0:00:16  0:00:16 --:--:--     0100   484    0     0  100   484      0     28  0:00:17  0:00:17 --:--:--     0< HTTP/1.1 200 OK
+< date: Sun, 29 Mar 2026 22:44:43 GMT
+< server: uvicorn
+< content-length: 238
+< content-type: application/json
+< 
+{ [238 bytes data]
+100   722  100   238  100   484     13     27  0:00:18  0:00:17  0:00:01    52100   722  100   238  100   484     13     27  0:00:18  0:00:17  0:00:01    67
+* Connection #0 to host localhost left intact
+{"status":"success","output_file":"/home/ghazifardhan/Documents/Programming_2/contents/clippers/clip_2_3af79093.mp4","clip_details":{"title":"\"Enggak Ada Isinya Bang — Nanti Ada Isinya Kalau di Surga\"","duration":45,"viral_score":94}}

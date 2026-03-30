@@ -1,0 +1,12 @@
+openai-whisper
+moviepy
+torch
+torchvision
+torchaudio
+pillow
+pathlib
+ffmpeg-python
+fastapi
+uvicorn
+python-multipart
+pydantic
