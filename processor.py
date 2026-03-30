@@ -1,5 +1,23 @@
 import os
+import whisper
+import tempfile
+import imageio_ffmpeg
 from moviepy import VideoFileClip, TextClip, CompositeVideoClip
+
+# Ensure ffmpeg is in the PATH for Whisper
+# (Handled via symlink in venv/bin/ffmpeg for robustness)
+
+# Global variable for lazy-loading the Whisper model
+_whisper_model = None
+
+def get_whisper_model():
+    """Returns the globally loaded Whisper model, loading it if necessary."""
+    global _whisper_model
+    if _whisper_model is None:
+        print("Loading Whisper model (base)...")
+        # Automatically uses GPU if available (which we verified it is!)
+        _whisper_model = whisper.load_model("base")
+    return _whisper_model
 
 def timestamp_to_seconds(timestamp_str: str) -> float:
     """Converts MM:SS or HH:MM:SS to seconds."""
@@ -44,32 +62,64 @@ def process_video_clip(
     # Resize to a standard vertical height (e.g., 1080p height)
     video = video.resized(height=1080)
     
-    # Add Caption (Hook) with a generic Linux font
-    # try:
-    #     # Use absolute path to the font in the fonts directory
-    #     font_path = os.path.join(os.path.dirname(__file__), 'fonts', 'DejaVuSans-Bold.ttf')
+    # --- STT Subtitle Generation ---
+    final_video = video
+    temp_audio_path = None
+    
+    try:
+        # 1. Create a temporary audio file for Whisper
+        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as temp_audio:
+            temp_audio_path = temp_audio.name
+            
+        print("Extracting audio for transcription...")
+        video.audio.write_audiofile(temp_audio_path, logger=None, fps=16000) # Whisper works best at 16kHz
         
-    #     txt_clip = TextClip(
-    #         text=hook_caption,
-    #         font_size=70,
-    #         color='white',
-    #         method='caption',
-    #         size=(int(video.w * 0.85), None),
-    #         text_align='center',
-    #         font=font_path,
-    #         stroke_color='black',
-    #         stroke_width=2
-    #     ).with_duration(video.duration).with_position(('center', 0.15), relative=True)
+        # 2. Transcribe the audio
+        model = get_whisper_model()
+        print("Transcribing with Whisper...")
+        result = model.transcribe(temp_audio_path)
         
-    #     # Final composition
-    #     result = CompositeVideoClip([video, txt_clip])
-    # except Exception as e:
-    #     print(f"Warning: Text overlay failed: {e}")
-    #     # Fallback to no text if font/ImageMagick is still an issue
-    #     result = video
-    result = video
+        # 3. Create Subtitle TextClips
+        subtitle_clips = [video]
+        font_path = os.path.join(os.path.dirname(__file__), 'fonts', 'DejaVuSans-Bold.ttf')
+        
+        print(f"Found {len(result['segments'])} segments. Overlaying...")
+        for segment in result['segments']:
+            start = segment['start']
+            end = segment['end']
+            text = segment['text'].strip()
+            
+            if not text:
+                continue
+                
+            # Create a clip for this specific subtitle segment
+            txt_clip = TextClip(
+                text=text,
+                font_size=45,
+                color='white',
+                method='caption',
+                size=(int(video.w * 0.8), None),
+                text_align='center',
+                font=font_path,
+                stroke_color='black',
+                stroke_width=1.5
+            ).with_start(start).with_duration(end - start).with_position(('center', 0.7), relative=True)
+            
+            subtitle_clips.append(txt_clip)
+            
+        # 4. Composite the video with all subtitle segments
+        final_video = CompositeVideoClip(subtitle_clips)
+        
+    except Exception as e:
+        print(f"Warning: STT Subtitles failed: {e}")
+        final_video = video
+    finally:
+        # Clean up the temporary audio file
+        if temp_audio_path and os.path.exists(temp_audio_path):
+            os.remove(temp_audio_path)
 
     # Write output
-    result.write_videofile(output_path, codec="libx264", audio_codec="aac", fps=24, threads=4)
+    print(f"Rendering final video to {output_path}...")
+    final_video.write_videofile(output_path, codec="libx264", audio_codec="aac", fps=24, threads=4)
     print(f"Clip saved to {output_path}")
     return output_path
