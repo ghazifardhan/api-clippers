@@ -10,7 +10,7 @@ def test_ollama_transcription():
 
     output_path = f"test_ollama_output_{uuid.uuid4().hex[:4]}.mp4"
     
-    print("--- Testing Ollama (qwen3.5) Transcription ---")
+    print("--- Testing Ollama (gemma:7b) Transcription ---")
     try:
         process_video_clip(
             source_path=source_video,

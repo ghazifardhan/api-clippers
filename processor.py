@@ -19,9 +19,9 @@ def get_whisper_model():
     """Returns the globally loaded Whisper model, loading it if necessary."""
     global _whisper_model
     if _whisper_model is None:
-        print("Loading Whisper model (base)...")
-        # Automatically uses GPU if available (which we verified it is!)
-        _whisper_model = whisper.load_model("base")
+        print("Loading Whisper model (small, CPU offload)...")
+        # Offloading to CPU to avoid VRAM contention with Ollama/Gemma on 4GB GPU.
+        _whisper_model = whisper.load_model("small", device="cpu")
     return _whisper_model
 
 def timestamp_to_seconds(timestamp_str: str) -> float:
@@ -93,11 +93,17 @@ def process_video_clip(
         # 2. Transcribe the audio
         model = get_whisper_model()
         if transcription_model == "ollama":
-            print(f"Transcribing with Ollama (model: qwen3.5)...")
-            result = transcribe_with_ollama(temp_audio_path, model_name="qwen3.5")
+            print(f"Transcribing with Ollama (model: gemma:7b)...")
+            result = transcribe_with_ollama(temp_audio_path, model_name="gemma:7b")
         else:
-            print("Transcribing with Whisper (word-level)...")
-            result = model.transcribe(temp_audio_path, word_timestamps=True)
+            print("Transcribing with Whisper (word-level, indonesian, small model)...")
+            result = model.transcribe(
+                temp_audio_path, 
+                word_timestamps=True, 
+                language='id', 
+                initial_prompt="Ini adalah video pendek dalam Bahasa Indonesia. Harap sertakan tanda baca yang benar.",
+                beam_size=5
+            )
         
         # 3. Create Subtitle TextClips
         subtitle_clips = [video]
@@ -202,21 +208,39 @@ def download_youtube_video(url: str, output_filename: str = "source_video.mp4", 
         print(f"Error downloading YouTube video: {e}")
         raise e
 
-def transcribe_with_ollama(audio_path, model_name="qwen3.5"):
+def transcribe_with_ollama(audio_path, model_name="gemma:7b"):
     """
-    Transcribes audio using a local Ollama model.
-    Since LLMs primarily return raw text, this splits the output 
-    into 4-second chunks to fit the video timeline.
+    Transcribes audio using a local Ollama model (Hybrid Approach).
+    Since Gemma (and most Ollama models) are text-only, we use Whisper 
+    as the 'ears' and Gemma as the 'brain' to refine and punctuate the text.
     """
-    with open(audio_path, "rb") as f:
-        audio_data = base64.b64encode(f.read()).decode('utf-8')
+    # 1. Use Whisper to get raw Indonesian text (since Gemma can't hear)
+    whisper_model = get_whisper_model()
+    print("Ollama Hybrid: Getting raw Indonesian text from Whisper (small model)...")
+    raw_result = whisper_model.transcribe(
+        audio_path, 
+        language='id', 
+        initial_prompt="Ini adalah video pendek TikTok/Shorts dalam Bahasa Indonesia.",
+        beam_size=5
+    )
+    raw_text = raw_result.get("text", "").strip()
     
-    # Use the /api/generate endpoint. Some custom builds for audio 
-    # accept base64 in a specific format or 'images' list.
+    if not raw_text:
+        return {"segments": []}
+        
+    print(f"Ollama Hybrid: Refining text with {model_name}...")
+    
+    # 2. Refine the Indonesian text into punchy, social-media-style captions
     payload = {
         "model": model_name,
-        "prompt": "Transcribe this audio exactly as it is spoken. Output ONLY the transcription text, nothing else.",
-        "images": [audio_data],
+        "prompt": (
+            "You are a subtitle specialist for viral Indonesian short videos. "
+            "FIX only the punctuation and obvious grammar errors in the provided Indonesian transcription. "
+            "STAY STRICTLY LITERAL to the original speech. DO NOT add new info or hallucinate. "
+            "Remove filler words (anu, kayak, terus) but keep the original meaning intact. "
+            "Output ONLY the refined Indonesian text.\n\n"
+            f"Raw Text: {raw_text}"
+        ),
         "stream": False
     }
     
@@ -226,8 +250,12 @@ def transcribe_with_ollama(audio_path, model_name="qwen3.5"):
         full_text = response.json().get("response", "").strip()
         print(f"DEBUG: Ollama Full Text: '{full_text}'")
         
-        # Fallback: Since Qwen-Audio doesn't give timestamps, split text into segments
-        # 20 words per segment or every 4 seconds.
+        # Fallback if refined text is empty
+        if not full_text: 
+            full_text = raw_text
+            
+        # 3. Split refined text into segments
+        # Since the LLM doesn't give us word-level timestamps, we estimate them based on segment duration.
         words = full_text.split()
         segments = []
         words_per_segment = 8

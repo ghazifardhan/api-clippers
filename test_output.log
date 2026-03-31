@@ -1,0 +1,24 @@
+/home/ghazifardhan/Documents/Programming_2/contents/clippers/venv/lib/python3.12/site-packages/whisper/transcribe.py:130: UserWarning: Performing inference on CPU when CUDA is available
+  warnings.warn("Performing inference on CPU when CUDA is available")
+/home/ghazifardhan/Documents/Programming_2/contents/clippers/venv/lib/python3.12/site-packages/whisper/transcribe.py:132: UserWarning: FP16 is not supported on CPU; using FP32 instead
+  warnings.warn("FP16 is not supported on CPU; using FP32 instead")
+--- Testing Ollama (gemma:7b) Transcription ---
+Processing old.mp4 from 00:00:05 to 00:00:10...
+Adjusting odd dimensions from 607x1080 to 606x1080...
+Extracting audio for transcription...
+Loading Whisper model (small, CPU offload)...
+Transcribing with Ollama (model: gemma:7b)...
+Ollama Hybrid: Getting raw Indonesian text from Whisper (small model)...
+Ollama Hybrid: Refining text with gemma:7b...
+DEBUG: Ollama Full Text: 'Anda akan akhirnya ditangkap.'
+Found 1 segments. Overlaying...
+Rendering final video (606x1080) to test_ollama_output_7acd.mp4...
+MoviePy - Building video test_ollama_output_7acd.mp4.
+MoviePy - Writing audio in test_ollama_output_7acdTEMP_MPY_wvf_snd.mp4
+chunk:   0%|          | 0/111 [00:00<?, ?it/s, now=None]chunk:  99%|█████████▉| 110/111 [00:00<00:00, 754.94it/s, now=None]                                                                   MoviePy - Done.
+MoviePy - Writing video test_ollama_output_7acd.mp4
+
+frame_index:   0%|          | 0/120 [00:00<?, ?it/s, now=None]frame_index:   4%|▍         | 5/120 [00:00<00:02, 48.66it/s, now=None]frame_index:   8%|▊         | 10/120 [00:00<00:03, 31.44it/s, now=None]frame_index:  12%|█▏        | 14/120 [00:00<00:03, 29.47it/s, now=None]frame_index:  15%|█▌        | 18/120 [00:00<00:03, 29.50it/s, now=None]frame_index:  18%|█▊        | 22/120 [00:00<00:03, 29.15it/s, now=None]frame_index:  22%|██▏       | 26/120 [00:00<00:03, 31.32it/s, now=None]frame_index:  25%|██▌       | 30/120 [00:00<00:02, 33.03it/s, now=None]frame_index:  28%|██▊       | 34/120 [00:01<00:02, 32.91it/s, now=None]frame_index:  32%|███▏      | 38/120 [00:01<00:02, 32.76it/s, now=None]frame_index:  35%|███▌      | 42/120 [00:01<00:02, 31.53it/s, now=None]frame_index:  38%|███▊      | 46/120 [00:01<00:02, 32.35it/s, now=None]frame_index:  42%|████▏     | 50/120 [00:01<00:02, 33.18it/s, now=None]frame_index:  45%|████▌     | 54/120 [00:01<00:01, 34.24it/s, now=None]frame_index:  48%|████▊     | 58/120 [00:01<00:01, 33.95it/s, now=None]frame_index:  52%|█████▏    | 62/120 [00:01<00:01, 33.69it/s, now=None]frame_index:  55%|█████▌    | 66/120 [00:02<00:01, 32.88it/s, now=None]frame_index:  58%|█████▊    | 70/120 [00:02<00:01, 33.36it/s, now=None]frame_index:  62%|██████▏   | 74/120 [00:02<00:01, 33.95it/s, now=None]frame_index:  65%|██████▌   | 78/120 [00:02<00:01, 33.70it/s, now=None]frame_index:  68%|██████▊   | 82/120 [00:02<00:01, 33.52it/s, now=None]frame_index:  72%|███████▏  | 86/120 [00:02<00:01, 33.96it/s, now=None]frame_index:  75%|███████▌  | 90/120 [00:02<00:00, 34.22it/s, now=None]frame_index:  78%|███████▊  | 94/120 [00:02<00:00, 34.71it/s, now=None]frame_index:  82%|████████▏ | 98/120 [00:02<00:00, 34.87it/s, now=None]frame_index:  85%|████████▌ | 102/120 [00:03<00:00, 34.11it/s, now=None]frame_index:  88%|████████▊ | 106/120 [00:03<00:00, 33.47it/s, now=None]frame_index:  92%|█████████▏| 110/120 [00:03<00:00, 32.43it/s, now=None]frame_index:  95%|█████████▌| 114/120 [00:03<00:00, 32.50it/s, now=None]frame_index:  98%|█████████▊| 118/120 [00:03<00:00, 33.71it/s, now=None]                                                                        MoviePy - Done !
+MoviePy - video ready test_ollama_output_7acd.mp4
+Clip saved to test_ollama_output_7acd.mp4
+Success! Video rendered with Ollama subtitles to: test_ollama_output_7acd.mp4
