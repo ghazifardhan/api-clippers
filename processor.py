@@ -7,6 +7,7 @@ import requests
 import base64
 import json
 import math
+import re
 from moviepy import VideoFileClip, TextClip, CompositeVideoClip, ColorClip
 
 # Ensure ffmpeg is in the PATH for Whisper
@@ -32,6 +33,143 @@ def timestamp_to_seconds(timestamp_str: str) -> float:
     elif len(parts) == 3:
         return float(parts[0] * 3600 + parts[1] * 60 + parts[2])
     return 0.0
+
+def split_text_to_lines(text, max_chars=18):
+    """Splits text into multiple lines for hook overlays."""
+    words = text.split()
+    lines = []
+    current_line = ""
+    for word in words:
+        if not current_line:
+            current_line = word
+        elif len(current_line) + len(word) + 1 <= max_chars:
+            current_line += " " + word
+        else:
+            lines.append(current_line)
+            current_line = word
+    if current_line:
+        lines.append(current_line)
+    return lines
+
+def create_cover_hook(hook_text, video_w, video_h, font_path, duration=1.5):
+    """Creates a stylized hook overlay as a list of clips."""
+    # Sanitize Hook Text (Remove Emojis)
+    hook_text = re.sub(r'[^\x00-\x7F]+', ' ', hook_text) # Keep ASCII, replace rest with space
+    hook_text = hook_text.strip()
+    
+    if not hook_text:
+        return []
+    
+    # Split text into lines (max 15 chars to prevent very wide blocks on vertical videos)
+    lines = split_text_to_lines(hook_text.upper(), max_chars=14)
+    
+    # Text style - proportional to video height for robustness
+    font_size = int(video_h * 0.040)  # Slightly smaller to ensure fit
+    bg_color = (255, 255, 255) # White
+    txt_color = "black"
+    padding_h = int(video_w * 0.04) 
+    
+    # HARDCODE line height relative to font_size to prevent ImageMagick under-reporting height and causing overlaps
+    bg_h = int(font_size * 1.8)
+    line_spacing = int(video_h * 0.015) 
+    
+    line_clips = []
+    
+    # Calculate vertical offset to center the block
+    total_h = (len(lines) * bg_h) + ((len(lines) - 1) * line_spacing)
+    start_y = (video_h - total_h) / 2
+    
+    for i, line in enumerate(lines):
+        if not line.strip():
+            continue
+            
+        print(f"Creating hook line: '{line}'")
+        # Pad with spaces to prevent ImageMagick side-cropping
+        padded_line = f" {line.strip()} "
+        
+        # Step 1: Temporarily use label to find the exact text width
+        try:
+            temp_txt = TextClip(
+                text=padded_line,
+                font=font_path,
+                font_size=font_size,
+                method='label'
+            )
+            bg_w = int(temp_txt.w + (padding_h * 2))
+            if bg_w < 50: bg_w = 100
+            
+            # Step 2: Render fully integrated box using 'caption'
+            # Captions in ImageMagick enforce arbitrary box bounds Without clipping the ascenders vertically
+            line_clip = TextClip(
+                text=padded_line,
+                font=font_path,
+                font_size=font_size,
+                color=txt_color,
+                bg_color="white",
+                size=(bg_w, bg_h),
+                method='caption'
+            ).with_duration(duration)
+        except Exception as e:
+            print(f"Error creating unified TextClip for line '{line}': {e}")
+            line_clip = ColorClip(size=(int(video_w*0.5), bg_h), color=(255,255,255)).with_duration(duration)
+            
+        # Position the line
+        line_y = start_y + (i * (bg_h + line_spacing))
+        line_clip = line_clip.with_position(('center', line_y)).with_start(0)
+        
+        line_clips.append(line_clip)
+        
+    # --- Quote Icon ---
+    quote_size = int(video_h * 0.07) 
+    quote_txt_str = "\"" # Use standard quote
+    
+    try:
+        quote_clip = TextClip(
+            text=quote_txt_str,
+            font=font_path,
+            font_size=int(quote_size * 1.5),
+            color="white",
+            bg_color="#00CCCC", # Cyan native background
+            size=(quote_size, quote_size),
+            method='caption'
+        ).with_duration(duration)
+        
+        qt_img = quote_clip.get_frame(0)
+        if not quote_clip.size or quote_clip.size[0] <= 0 or qt_img.shape[0] == 0 or qt_img.shape[1] == 0:
+             print("Warning: Quote text rendered empty array. Using fallback placeholder.")
+             quote_clip = ColorClip(size=(quote_size, quote_size), color=(0, 204, 204)).with_duration(duration)
+    except Exception as e:
+        print(f"Error creating Quote TextClip: {e}")
+        quote_clip = ColorClip(size=(quote_size, quote_size), color=(0, 204, 204)).with_duration(duration)
+    
+    # Position quote icon: to the top left of the whole block
+    if line_clips:
+        try:
+            first_clip = line_clips[0]
+            # Ensure clip size is computed
+            _ = first_clip.size
+            if first_clip.size and first_clip.size[0] > 0:
+                block_x = (video_w - first_clip.size[0]) / 2
+            else:
+                block_x = (video_w - 200) / 2 # fallback
+                
+            quote_x = block_x - (quote_size / 2)
+            quote_y = start_y - (quote_size / 2)
+            
+            # CRITICAL FIX: MoviePy crashes with broadcasting errors if a clip's 
+            # position is so far negative that its right edge is <= 0
+            if quote_x + quote_size <= 0:
+                quote_x = 1 # Force it slightly on-screen
+            
+            quote_clip = quote_clip.with_position((quote_x, quote_y)).with_start(0)
+            line_clips.append(quote_clip)
+        except Exception as e:
+            print(f"Error positioning quote icon: {e}")
+            # Still append it but center it as fallback
+            quote_clip = quote_clip.with_position(('center', max(1, start_y - quote_size))).with_start(0)
+            line_clips.append(quote_clip)
+        
+    return line_clips
 
 def process_video_clip(
     source_path: str,
@@ -108,6 +246,20 @@ def process_video_clip(
         # 3. Create Subtitle TextClips
         subtitle_clips = [video]
         font_path = os.path.join(os.path.dirname(__file__), 'fonts', 'DejaVuSans-Bold.ttf')
+        # Use full bold rather than condensed to avoid bounding-box overlap bugs in ImageMagick
+        hook_font_path = os.path.join(os.path.dirname(__file__), 'fonts', 'DejaVuSans-Bold.ttf')
+        
+        # --- Add Cover Hook (1.5s) ---
+        if hook_caption:
+            print(f"Creating hook cover overlay: {hook_caption}")
+            hook_overlays = create_cover_hook(
+                hook_text=hook_caption,
+                video_w=video.w,
+                video_h=video.h,
+                font_path=hook_font_path,
+                duration=1.5
+            )
+            subtitle_clips.extend(hook_overlays)
         
         print(f"Found {len(result['segments'])} segments. Overlaying...")
         
