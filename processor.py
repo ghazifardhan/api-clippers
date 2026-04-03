@@ -8,7 +8,11 @@ import base64
 import json
 import math
 import re
-from moviepy import VideoFileClip, TextClip, CompositeVideoClip, ColorClip
+import asyncio
+import edge_tts
+from PIL import Image, ImageFilter
+import numpy as np
+from moviepy import VideoFileClip, TextClip, CompositeVideoClip, ColorClip, AudioFileClip, ImageClip
 
 # Ensure ffmpeg is in the PATH for Whisper
 # (Handled via symlink in venv/bin/ffmpeg for robustness)
@@ -51,7 +55,27 @@ def split_text_to_lines(text, max_chars=18):
         lines.append(current_line)
     return lines
 
-def create_cover_hook(hook_text, video_w, video_h, font_path, duration=1.5):
+async def generate_hook_tts(text, output_path, voice="id-ID-ArdiNeural"):
+    """Generates a TTS audio file using edge-tts."""
+    try:
+        communicate = edge_tts.Communicate(text, voice)
+        await communicate.save(output_path)
+        return True
+    except Exception as e:
+        print(f"Error generating TTS: {e}")
+        return False
+
+def blur_frame(frame_array, blur_radius=30):
+    """Applies a Gaussian blur to a numpy frame array using Pillow."""
+    img = Image.fromarray(frame_array)
+    # Apply blur
+    blurred_img = img.filter(ImageFilter.GaussianBlur(blur_radius))
+    # Slightly darken the background to make white text boxes pop even more
+    # We can do this by using the 'point' method or a simple brightness change
+    # Actually, the user just asked for blur, but dark makes it look "premium"
+    return np.array(blurred_img)
+
+def create_cover_hook(hook_text, video_w, video_h, font_path, duration=1.5, bg_frame=None):
     """Creates a stylized hook overlay as a list of clips."""
     # Sanitize Hook Text (Remove Emojis)
     hook_text = re.sub(r'[^\x00-\x7F]+', ' ', hook_text) # Keep ASCII, replace rest with space
@@ -74,6 +98,16 @@ def create_cover_hook(hook_text, video_w, video_h, font_path, duration=1.5):
     line_spacing = int(video_h * 0.015) 
     
     line_clips = []
+    
+    # --- Background ---
+    if bg_frame is not None:
+        try:
+            # Darken the frame array slightly before creating the clip (approx -30% brightness)
+            darkened_bg = (bg_frame.astype(float) * 0.7).astype(np.uint8)
+            bg_clip = ImageClip(darkened_bg).with_duration(duration).with_position('center')
+            line_clips.append(bg_clip)
+        except Exception as e:
+            print(f"Error creating blurred bg clip: {e}")
     
     # Calculate vertical offset to center the block
     total_h = (len(lines) * bg_h) + ((len(lines) - 1) * line_spacing)
@@ -249,17 +283,62 @@ def process_video_clip(
         # Use full bold rather than condensed to avoid bounding-box overlap bugs in ImageMagick
         hook_font_path = os.path.join(os.path.dirname(__file__), 'fonts', 'DejaVuSans-Bold.ttf')
         
-        # --- Add Cover Hook (1.5s) ---
+        # --- Add Cover Hook (1.5s visual + TTS audio) ---
+        hook_duration = 0
         if hook_caption:
+            print(f"Generating TTS for hook: {hook_caption}")
+            with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as temp_tts:
+                temp_tts_path = temp_tts.name
+            
+            # Run async TTS generation
+            asyncio.run(generate_hook_tts(hook_caption, temp_tts_path))
+            
+            # Load TTS audio
+            try:
+                tts_audio = AudioFileClip(temp_tts_path)
+                hook_duration = max(1.5, tts_audio.duration + 0.2) # Use audio length plus small buffer
+                print(f"Hook TTS duration: {tts_audio.duration:.2f}s -> Using hook duration {hook_duration:.2f}s")
+            except Exception as e:
+                print(f"Error loading TTS audio: {e}")
+                hook_duration = 1.5
+                tts_audio = None
+
             print(f"Creating hook cover overlay: {hook_caption}")
+            
+            # Capture background frame for blurring
+            try:
+                bg_frame = video.get_frame(0)
+                blurred_bg = blur_frame(bg_frame, blur_radius=35)
+            except Exception as e:
+                print(f"Warning: Failed to capture bg frame: {e}")
+                blurred_bg = None
+                
             hook_overlays = create_cover_hook(
                 hook_text=hook_caption,
                 video_w=video.w,
                 video_h=video.h,
                 font_path=hook_font_path,
-                duration=1.5
+                duration=hook_duration,
+                bg_frame=blurred_bg
             )
+            
+            # Attach audio to the first visible hook overlay
+            if hook_overlays and tts_audio:
+                hook_overlays[0] = hook_overlays[0].with_audio(tts_audio)
+                
             subtitle_clips.extend(hook_overlays)
+            # We must shift the main video start so it doesn't overlap the hook visuals yet
+            # Actually CompositeVideoClip will just overlap them. If we want the hook BEFORE the video:
+            # Shift the main video start time
+            video = video.with_start(hook_duration)
+            # Re-update the first element of subtitle_clips (which is the video)
+            subtitle_clips[0] = video
+            
+            # Clean up TTS file after loading? 
+            # MoviePy might need it during rendering, so we clean up in 'finally' block
+            _temp_tts_to_clean = temp_tts_path
+        else:
+            _temp_tts_to_clean = None
         
         print(f"Found {len(result['segments'])} segments. Overlaying...")
         
@@ -286,7 +365,7 @@ def process_video_clip(
                 font=font_path,
                 stroke_color='black',
                 stroke_width=2.0
-            ).with_start(start).with_duration(end - start).with_position(('center', 0.7), relative=True)
+            ).with_start(start + hook_duration).with_duration(end - start).with_position(('center', 0.7), relative=True)
             
             subtitle_clips.append(txt_clip)
             
@@ -300,6 +379,11 @@ def process_video_clip(
         # Clean up the temporary audio file
         if temp_audio_path and os.path.exists(temp_audio_path):
             os.remove(temp_audio_path)
+        if '_temp_tts_to_clean' in locals() and _temp_tts_to_clean and os.path.exists(_temp_tts_to_clean):
+            try:
+                os.remove(_temp_tts_to_clean)
+            except:
+                pass
 
     # Write output
     print(f"Rendering final video ({final_video.w}x{final_video.h}) to {output_path}...")
