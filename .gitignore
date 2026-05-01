@@ -15,3 +15,14 @@ build/
 .installed.cfg
 *.egg
 *.mp4
+
+# Images
+*.jpg
+*.jpeg
+*.png
+*.gif
+*.webp
+*.svg
+*.ico
+*.tiff
+*.bmp
